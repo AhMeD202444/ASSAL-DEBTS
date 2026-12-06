@@ -66112,6 +66112,8 @@ html body .card .item.assal-smart-added-item-safe-final{
     if (root) return root;
     root = document.createElement('div');
     root.id = 'assalCardChangeRequestsModal';
+    root.__assalWindowCanPark=function(){return !activeUploadRequestId && !busyIds.size && !refreshVisualRequested;};
+    root.__assalWindowRefresh=function(){renderModal();};
     root.className = 'assal-cr-backdrop';
     root.innerHTML = '<section class="assal-cr-shell" role="dialog" aria-modal="true"><div class="assal-cr-head"><div class="assal-cr-mark"><i class="fa-solid fa-file-pen"></i></div><div class="assal-cr-titles"><b id="assalCrTitle">طلبات تعديل البطاقات</b><span id="assalCrSub">إدارة التعديلات ومتابعة حالتها</span></div><div class="assal-cr-head-actions"><button type="button" class="assal-cr-refresh" id="assalCrRefresh"><i class="fa-solid fa-rotate"></i><span>تحديث</span></button><button type="button" class="assal-cr-close" id="assalCrClose"><i class="fa-solid fa-xmark"></i></button></div></div><div class="assal-cr-tabs" id="assalCrTabs"></div><div class="assal-cr-toolbar"><div class="assal-cr-summary" id="assalCrSummary"></div><button type="button" class="assal-cr-send-all" id="assalCrSendAll"><i class="fa-solid fa-paper-plane"></i> إرسال الكل</button></div><div class="assal-cr-list nice-scroll" id="assalCrList"></div></section>';
     document.body.appendChild(root);
@@ -88941,7 +88943,7 @@ body.assal-ledger-wa-auto-pdf-open{
     state.scopeMode='recent';state.exactDate='';
     var dateInput=el('assalBiExactDate');if(dateInput)dateInput.value='';
     var recentBtn=el('assalBiRecentBtn'),exactBtn=el('assalBiExactBtn');if(recentBtn)recentBtn.classList.add('is-active');if(exactBtn)exactBtn.classList.remove('is-active');
-    var modal=el('assalBranchImportModal');modal.classList.add('show');modal.setAttribute('aria-hidden','false');
+    var modal=el('assalBranchImportModal');modal.__assalWindowCanPark=function(){return !state.busy;};modal.classList.add('show');modal.setAttribute('aria-hidden','false');
     el('assalBranchImportBody').innerHTML='<div class="assal-bi-message"><i class="fa-solid fa-spinner fa-spin"></i><br>جاري قراءة فواتير آخر 3 أيام من السيرفر…</div>';
     el('assalBiTotal').textContent=el('assalBiNew').textContent=el('assalBiDone').textContent='—';setStatus('اتصال آمن بسيرفر الفواتير…','');setBusy(true);
     try{
@@ -89724,6 +89726,173 @@ html body .layout > .rail > .assal-debt-transfer-rail-summary.assal-day-search-h
   sync();
 })();
 </script>
+
+<!-- ASSAL: desktop window shelf — UI only; explicitly allowed normal windows -->
+<style id="assal-window-shelf-style">
+.assal-window-parked{display:none!important;visibility:hidden!important;pointer-events:none!important}
+#assalWindowShelf[hidden]{display:none!important}
+#assalWindowShelf{position:fixed;z-index:95;display:flex;align-items:center;gap:7px;direction:rtl;justify-content:flex-start;overflow-x:auto;overflow-y:hidden;padding:4px 2px 6px;pointer-events:none;scrollbar-width:thin;scrollbar-color:#3b5578 transparent;overscroll-behavior-x:contain}
+#assalWindowShelf .assal-window-chip{pointer-events:auto;flex:0 0 auto;min-width:142px;max-width:250px;height:34px;display:flex;align-items:center;gap:9px;padding:0 11px;border:1px solid #38577a;border-radius:9px;background:linear-gradient(180deg,#192b45,#111c30);color:#e8eef9;box-shadow:0 5px 14px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.05);cursor:pointer;font-family:Cairo,system-ui!important;font-size:12px;font-weight:800;user-select:none;white-space:nowrap}
+#assalWindowShelf .assal-window-chip:hover,#assalWindowShelf .assal-window-chip:focus-visible{border-color:#62c8ee;background:#1a3450;outline:none}
+#assalWindowShelf .assal-window-chip span{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;text-align:right}
+#assalWindowShelf .assal-window-chip i{font-size:12px;color:#80d7f3}
+#assalWindowShelf .assal-window-chip .assal-window-restore-icon{color:#a5b5cd;margin-inline-start:auto}
+button.assal-window-minimize{flex:0 0 auto!important;width:32px!important;min-width:32px!important;height:32px!important;min-height:32px!important;padding:0!important;display:inline-grid!important;place-items:center!important;align-self:center;border:1px solid #405573!important;border-radius:8px!important;background:linear-gradient(180deg,#24344d,#162237)!important;color:#e7eef9!important;cursor:pointer!important;font-size:16px!important;line-height:1!important;box-shadow:none!important;user-select:none}
+button.assal-window-minimize:hover,button.assal-window-minimize:focus-visible{border-color:#7dd3fc!important;background:#28445d!important;outline:none!important}
+button.assal-window-minimize:disabled{opacity:.4!important;cursor:not-allowed!important}
+html.assal-auth-pending #assalWindowShelf,body.assal-owner-exclusive #assalWindowShelf,body.assal-owner-hard-lock #assalWindowShelf,body.assal-owner-mode #assalWindowShelf{display:none!important}
+body.assal-owner-exclusive button.assal-window-minimize,body.assal-owner-hard-lock button.assal-window-minimize,body.assal-owner-mode button.assal-window-minimize{display:none!important}
+@media(max-width:980px){button.assal-window-minimize{display:none!important}#assalWindowShelf{display:none!important}}
+@media print{#assalWindowShelf,button.assal-window-minimize{display:none!important}}
+</style>
+<script id="assal-window-shelf-script">
+(function(){
+  'use strict';
+  if(window.__ASSAL_WINDOW_SHELF_INSTALLED__)return;
+  window.__ASSAL_WINDOW_SHELF_INSTALLED__=true;
+  // No data access, persistence, or financial operations. Only original window state.
+  const specs=[
+    {id:'paymentsModal',back:'paymentsBackdrop',header:'.payments-actions',close:'#closePaymentsBtn',name:'الحسابات المالية',icon:'fa-wallet',lock:'modal-open',open:'openPaymentsBtn',guard:r=>!r.querySelector('.payment-row.is-editing'),refresh:()=>window.refreshPaymentsUI?.()},
+    {id:'debtsModal',back:'debtsBackdrop',header:'.payments-actions',close:'#closeDebtsBtn',name:'ديون الزبائن',icon:'fa-hand-holding-dollar',lock:'modal-open',open:'openDebtsBtn',refresh:()=>window.refreshDebtsUI?.()},
+    {id:'compatModal',back:'compatBackdrop',header:'.payments-actions',close:'#closeCompatBtn',name:'توافقات قطع الغيار',icon:'fa-screwdriver-wrench',lock:'modal-open',open:'btnCompatSearch'},
+    {id:'storageModal',back:'storageModalBackdrop',header:'.storage-header',name:'حجم تخزين المتصفح',icon:'fa-database',lock:'modal-open',open:'btnStorageInfo'},
+    {id:'assalBranchImportModal',mode:'show',header:'.assal-bi-head',close:'#assalBranchImportClose',name:'استيراد فواتير الفروع',icon:'fa-file-import',open:'btnBranchWholesaleImport',guard:r=>typeof r.__assalWindowCanPark==='function'&&r.__assalWindowCanPark()},
+    {id:'assalCardAuditBackdrop',mode:'hidden',header:'.assal-card-audit-head',close:'#assalCardAuditClose',name:'أرشيف اليوم',title:'#assalCardAuditTitle',icon:'fa-clock-rotate-left',lock:'assal-card-audit-modal-open',open:'btnDayCardAudit'},
+    {id:'assalCardChangeRequestsModal',header:'.assal-cr-head-actions',close:'#assalCrClose',name:'طلبات التعديل',icon:'fa-file-pen',lock:'modal-open',open:'btnCardChangeRequests',guard:r=>typeof r.__assalWindowCanPark==='function'&&r.__assalWindowCanPark(),refresh:r=>r.__assalWindowRefresh?.()},
+    {id:'assalDebtFollowupModal',header:'.assal-debt-followup-head-actions',close:'#assalDebtFollowupClose',name:'مركز متابعة الديون',icon:'fa-user-clock',lock:'assal-debt-followup-open',open:'btnDebtFollowupCenter',guard:r=>!r.querySelector('#assalDebtFollowupRefresh:disabled')},
+    {id:'assalLedgerStatementBackdrop',header:'.assal-ledger-head',close:'#assalLedgerClose',name:'كشف حساب زبون',title:'#assalLedgerCustomerName',icon:'fa-file-invoice-dollar',lock:'modal-open',ledger:true},
+    {id:'assalLedgerResultsBackdrop',header:'.assal-ledger-results-actions',close:'#assalLedgerResultsClose',name:'نتائج كشف الحساب',title:'#assalLedgerResultsTitle',icon:'fa-table-list',lock:'modal-open',ledger:true}
+  ];
+  const byId=id=>document.getElementById(id), parked=new Map(), observed=new WeakSet();
+  const shelf=document.createElement('div');shelf.id='assalWindowShelf';shelf.hidden=true;shelf.setAttribute('role','toolbar');shelf.setAttribute('aria-label','النوافذ المصغرة — نقرتان للاستعادة');
+  document.body.appendChild(shelf);
+  const dock=document.querySelector('.dock');
+  let queued=false,sessionToken='';
+  function session(){
+    if(window.IS_SIGNED_IN!==true||window.ASSAL_OWNER_VIEWER===true||document.documentElement.classList.contains('assal-auth-pending')||document.body.classList.contains('assal-owner-exclusive')||document.body.classList.contains('assal-owner-hard-lock')||document.body.classList.contains('assal-owner-mode'))return '';
+    const email=String(window.ASSAL_LOGIN_EMAIL||'').trim().toLowerCase();
+    return email?email+'|'+String(window.ASSAL_FORCED_DEVICE_ROLE||'')+'|'+String(window.ASSAL_IS_ADMIN_DEBTS===true)+'|'+String(window.ASSAL_IS_MAIN_DEBTS===true):'';
+  }
+  function desktop(){return matchMedia('(min-width:981px)').matches;}
+  function visible(r){if(!r||!r.isConnected||r.hidden)return false;const c=getComputedStyle(r);return c.display!=='none'&&c.visibility!=='hidden'&&Number(c.opacity)!==0&&r.getClientRects().length>0;}
+  function opened(s,r){return !!r&&(s.mode==='hidden'?!r.hidden:r.classList.contains(s.mode||'active'));}
+  function rootFor(s){return byId(s.id);}
+  function activeSpecs(){return specs.filter(s=>opened(s,rootFor(s))&&visible(rootFor(s)));}
+  function belongs(node,roots){return roots.some(r=>r===node||r.contains(node));}
+  // Never bypass a separate confirmation, mandatory gate, or another blocking overlay.
+  function blocked(roots){
+    const q='[role="dialog"][aria-modal="true"],dialog[open],.modal.active,.modal-backdrop.active,.assal-adv-backdrop.active,.backdrop.active,[id$="Modal"].active,[id$="Backdrop"].active,#assalAttendanceGate.assal-attendance-active,#assalDailyDeliveryGate,#assalSmartDebtReminder.active,#loginGate,#authSplash,.loading.active,.reloader.active';
+    for(const n of document.querySelectorAll(q))if(!belongs(n,roots)&&visible(n))return true;
+    return false;
+  }
+  function rootsOf(list){return list.flatMap(s=>[rootFor(s),s.back&&byId(s.back)].filter(Boolean));}
+  function guard(s,r){try{return !s.guard||s.guard(r);}catch(_){return false;}}
+  function tell(text){try{if(typeof showToast==='function')showToast('warn',text);}catch(_){} }
+  function position(){
+    if(!dock||!visible(dock)||!desktop()||!session()||!parked.size){shelf.hidden=true;return;}
+    const r=dock.getBoundingClientRect();
+    shelf.style.left=Math.max(4,r.left)+'px';shelf.style.width=Math.max(0,Math.min(r.width,innerWidth-Math.max(4,r.left)-4))+'px';
+    shelf.style.bottom=Math.max(0,innerHeight-r.top+4)+'px';shelf.hidden=false;
+  }
+  function render(){
+    shelf.replaceChildren();
+    for(const [key,g] of parked){
+      const b=document.createElement('button');b.type='button';b.className='assal-window-chip';b.title='نقرتان لاستعادة '+g.title;b.setAttribute('aria-label','استعادة '+g.title);b.dataset.windowKey=key;
+      const i=document.createElement('i');i.className='fa-solid '+g.icon;i.setAttribute('aria-hidden','true');
+      const text=document.createElement('span');text.textContent=g.title;
+      const restoreIcon=document.createElement('i');restoreIcon.className='fa-solid fa-window-restore assal-window-restore-icon';restoreIcon.setAttribute('aria-hidden','true');
+      b.append(i,text,restoreIcon);b.addEventListener('dblclick',e=>{e.preventDefault();e.stopPropagation();restore(key);});
+      b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();restore(key);}});
+      shelf.append(b);
+    }
+    position();
+  }
+  function snapshot(s){
+    const r=rootFor(s), back=s.back&&byId(s.back);
+    return {s,r,back,backActive:!!back&&back.classList.contains('active'),aria:r.getAttribute('aria-hidden'),backAria:back&&back.getAttribute('aria-hidden')};
+  }
+  function setAria(r,value){if(!r)return;if(value===null)r.removeAttribute('aria-hidden');else r.setAttribute('aria-hidden',value);}
+  function parkPart(p){
+    p.r.classList.add('assal-window-parked');
+    if(p.s.mode==='hidden')p.r.hidden=true;else p.r.classList.remove(p.s.mode||'active');
+    if(p.aria!==null)p.r.setAttribute('aria-hidden','true');
+    if(p.back){p.back.classList.remove('active');p.back.classList.add('assal-window-parked');if(p.backAria!==null)p.back.setAttribute('aria-hidden','true');}
+  }
+  function unmark(p){p.r.classList.remove('assal-window-parked');if(p.back)p.back.classList.remove('assal-window-parked');}
+  function resumePart(p){
+    if(p.s.mode==='hidden')p.r.hidden=false;else p.r.classList.add(p.s.mode||'active');
+    setAria(p.r,p.aria);if(p.back){p.back.classList.toggle('active',p.backActive);setAria(p.back,p.backAria);}
+    unmark(p);
+  }
+  function forget(key){const g=parked.get(key);if(!g)return;parked.delete(key);g.parts.forEach(unmark);}
+  function reset(){for(const key of Array.from(parked.keys()))forget(key);render();}
+  function minimize(s){
+    const token=session(),r=rootFor(s);if(!token||!desktop()||!opened(s,r)||!visible(r))return;
+    if(token!==sessionToken){sessionToken=token;if(parked.size)reset();}
+    const active=activeSpecs();
+    // Ledger results/settings and their original parent share state and must park together.
+    let list=[s];
+    if(s.ledger)list=active.filter(x=>x.ledger||x.id==='debtsModal'||x.id==='assalDebtFollowupModal');
+    if(!list.length||list.some(x=>!guard(x,rootFor(x)))){tell('أكمل العملية أو التعديل الجاري قبل تصغير النافذة.');return;}
+    const roots=rootsOf(list);if(blocked(roots)){tell('أغلق النافذة الحالية أو التأكيد أولاً.');return;}
+    if(active.some(x=>!list.includes(x)))return;
+    const key=s.ledger?'ledger':s.id;
+    const titleNode=s.title&&r.querySelector(s.title),titleText=titleNode&&titleNode.textContent.trim();
+    const title=titleText?(s.id==='assalLedgerStatementBackdrop'?'كشف حساب — '+titleText:titleText):s.name;
+    const parts=list.map(snapshot);
+    const locks=Array.from(new Set(list.map(x=>x.lock).filter(Boolean))).filter(x=>document.body.classList.contains(x));
+    if(s.ledger&&document.body.classList.contains('assal-ledger-return-debt-followup'))locks.push('assal-ledger-return-debt-followup');
+    if(parked.has(key))forget(key);
+    const focus=document.activeElement; if(focus&&belongs(focus,roots))focus.blur();
+    parked.set(key,{parts,locks,title,icon:s.icon,token});
+    parts.forEach(parkPart);locks.forEach(c=>document.body.classList.remove(c));
+    render();
+  }
+  function restore(key){
+    const g=parked.get(key);if(!g||!desktop())return;
+    if(!session()||session()!==g.token||g.parts.some(p=>rootFor(p.s)!==p.r||opened(p.s,p.r))){forget(key);render();return;}
+    if(blocked([])||activeSpecs().length){tell('أغلق أو صغّر النافذة المفتوحة أولاً.');return;}
+    parked.delete(key);
+    g.parts.forEach(resumePart);g.locks.forEach(c=>document.body.classList.add(c));
+    for(const p of g.parts){try{if(p.s.refresh)p.s.refresh(p.r);}catch(_){} }
+    render();
+    const last=g.parts[g.parts.length-1],btn=last&&last.r.querySelector('.assal-window-minimize');if(btn)try{btn.focus({preventScroll:true});}catch(_){}
+  }
+  function attach(s){
+    const r=rootFor(s);if(!r)return;
+    const header=r.querySelector(s.header);if(!header)return;
+    if(!observed.has(r)){observed.add(r);observer.observe(r,{attributes:true,attributeFilter:['class','hidden','style','aria-hidden']});}
+    let b=header.querySelector('.assal-window-minimize');
+    if(!b){b=document.createElement('button');b.type='button';b.className='assal-window-minimize';b.title='تصغير النافذة';b.setAttribute('aria-label','تصغير النافذة');b.textContent='−';const close=s.close&&header.querySelector(s.close);header.insertBefore(b,close||null);b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();minimize(s);});}
+  }
+  function sync(){
+    queued=false;const now=session();
+    if(now!==sessionToken){sessionToken=now;if(parked.size)reset();}
+    for(const s of specs)attach(s);
+    let changed=false;
+    // A normal fresh open (e.g. another customer) wins over the old parked state.
+    for(const [key,g] of parked){if(g.parts.some(p=>rootFor(p.s)!==p.r||opened(p.s,p.r))){forget(key);changed=true;}}
+    if(changed)render();else position();
+  }
+  function schedule(){if(!queued){queued=true;requestAnimationFrame(sync);}}
+  const observer=new MutationObserver(schedule);
+  observer.observe(document.body,{childList:true,attributes:true,attributeFilter:['class']});
+  observer.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+  // Restore an already parked top-level window if its usual toolbar button is clicked.
+  document.addEventListener('click',e=>{
+    const target=e.target.closest&&e.target.closest('button[id]');if(!target||!desktop()||!session())return;
+    const spec=specs.find(s=>s.open===target.id);if(!spec)return;
+    for(const [key,g] of parked){if(g.parts.length===1&&g.parts[0].s===spec){e.preventDefault();e.stopImmediatePropagation();restore(key);return;}}
+  },true);
+  // A narrow layout observer; no polling, no storage, no server activity.
+  if(dock&&typeof ResizeObserver==='function'){const ro=new ResizeObserver(position);ro.observe(dock);}
+  window.addEventListener('resize',position,{passive:true});
+  window.addEventListener('pageshow',schedule);
+  window.addEventListener('pagehide',reset);
+  sync();
+})();
+</script>
+<!-- /ASSAL desktop window shelf -->
 
 </body>
 </html>
